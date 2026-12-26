@@ -1,0 +1,93 @@
+name: APK
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Alamat server, contoh http://127.0.0.1:3000"
+        required: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          U: ${{ inputs.url }}
+        run: |
+          HP=${U#*://}; HP=${HP%%/*}; H=${HP%:*}; P=${HP##*:}
+          [[ $HP == *:* ]] || { echo "Port wajib ditulis"; exit 1; }
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          J=$(ls -d $ANDROID_HOME/platforms/android-3* | sort -V | tail -1)/android.jar
+          mkdir -p src classes res/raw
+          cp tiktokio*.mp4 res/raw/eror.mp4
+          cat > AndroidManifest.xml <<EOF
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.boobo.cekban2" android:versionCode="1" android:versionName="1.0">
+          <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="33"/>
+          <uses-permission android:name="android.permission.INTERNET"/>
+          <application android:label="CEK BAN BOOBO 2" android:usesCleartextTraffic="true">
+          <activity android:name=".MainActivity" android:exported="true" android:theme="@android:style/Theme.NoTitleBar">
+          <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+          </activity></application></manifest>
+          EOF
+          cat > src/MainActivity.java <<EOF
+          package com.boobo.cekban2;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.net.Uri;
+          import android.view.*;
+          import android.widget.*;
+          import android.webkit.*;
+          import java.net.*;
+          public class MainActivity extends Activity {
+            WebView w; VideoView v; FrameLayout e;
+            public void onCreate(Bundle b) {
+              super.onCreate(b);
+              FrameLayout root = new FrameLayout(this);
+              w = new WebView(this);
+              w.getSettings().setJavaScriptEnabled(true);
+              w.getSettings().setDomStorageEnabled(true);
+              w.setWebViewClient(new WebViewClient());
+              e = new FrameLayout(this);
+              e.setBackgroundColor(0xff000000);
+              e.setClickable(true);
+              v = new VideoView(this);
+              int id = getResources().getIdentifier("eror", "raw", getPackageName());
+              v.setVideoURI(Uri.parse("android.resource://" + getPackageName() + "/" + id));
+              v.setOnPreparedListener(m -> m.setLooping(true));
+              e.addView(v, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+              root.addView(w);
+              root.addView(e);
+              setContentView(root);
+              w.loadUrl("$U");
+              new Thread(() -> {
+                while (!isFinishing()) {
+                  boolean ok = true;
+                  try (Socket s = new Socket()) { s.connect(new InetSocketAddress("$H", $P), 4000); }
+                  catch (Exception x) { ok = false; }
+                  final boolean on = ok;
+                  runOnUiThread(() -> {
+                    if (!on) {
+                      e.setVisibility(View.VISIBLE); v.setVisibility(View.VISIBLE);
+                      if (!v.isPlaying()) v.start();
+                    } else if (e.getVisibility() == View.VISIBLE) {
+                      v.pause(); v.setVisibility(View.GONE); e.setVisibility(View.GONE);
+                      w.loadUrl("$U");
+                    }
+                  });
+                  try { Thread.sleep(5000); } catch (Exception x) { return; }
+                }
+              }).start();
+            }
+          }
+          EOF
+          $BT/aapt2 compile --dir res -o res.zip
+          $BT/aapt2 link -o mentah.apk -I $J --manifest AndroidManifest.xml res.zip
+          javac -source 8 -target 8 -classpath $J:$BT/core-lambda-stubs.jar -d classes src/MainActivity.java
+          $BT/d8 --lib $J --min-api 24 --output . $(find classes -name "*.class")
+          zip -j mentah.apk classes.dex
+          $BT/zipalign -f 4 mentah.apk rata.apk
+          keytool -genkeypair -keystore k.jks -alias a -keyalg RSA -validity 10000 -storepass boobo123 -keypass boobo123 -dname CN=BOOBO
+          $BT/apksigner sign --ks k.jks --ks-pass pass:boobo123 --out CekBan2.apk rata.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cekban607
+          path: CekBan2.apk
